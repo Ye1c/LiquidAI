@@ -1,0 +1,65 @@
+name: Build Signed LiquidAI APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Unzip project source
+        run: |
+          rm -rf build_src
+          mkdir -p build_src
+          ZIP_FILE=$(ls -1 *.zip 2>/dev/null | head -n 1)
+          unzip -o "$ZIP_FILE" -d build_src
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Generate release signing keystore
+        run: |
+          keytool -genkeypair -v \
+            -keystore build_src/release.jks \
+            -storepass liquidai123 \
+            -alias liquidai \
+            -keypass liquidai123 \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=LiquidAI, OU=Personal, O=LiquidAI, L=Local, S=Local, C=CN"
+
+      - name: Build Signed Release APK
+        run: |
+          cd build_src
+          gradle assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk ../LiquidAI-v1.0.0-signed.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LiquidAI-signed-APK
+          path: LiquidAI-v1.0.0-signed.apk
+
+      - name: Publish APK to Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0-${{ github.run_number }}
+          name: LiquidAI v1.0.0 (Build ${{ github.run_number }})
+          files: LiquidAI-v1.0.0-signed.apk
